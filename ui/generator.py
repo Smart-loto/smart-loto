@@ -65,7 +65,9 @@ def render_generator(
             max_overlap = int(p.get("recouvrement", 2))
             seed = int(p.get("seed", 20260917))
             diversify = True
-            sum_filter = tuple(jeu["sum_range"])
+            sum_filter = None if profile == "🚫 Anti-partage" else tuple(jeu["sum_range"])
+            if profile == "🚫 Anti-partage":
+                st.caption("Plage de somme libre pour ne pas pénaliser les numéros > 31.")
             parity_balanced = True
             exclusions = []
 
@@ -100,12 +102,23 @@ def render_generator(
             with st.expander("Filtres combinatoires avancés", expanded=False):
                 f1, f2 = st.columns(2)
                 with f1:
-                    sum_filter = st.slider(
-                        "Somme des numéros",
-                        min_value=min_sum,
-                        max_value=max_sum,
-                        value=tuple(jeu["sum_range"]),
-                        key="gen_exp_sum",
+                   with f1:
+                    use_sum_filter = st.checkbox(
+                        "Appliquer le filtre de somme",
+                        value=(profile != "🚫 Anti-partage"),
+                        key=f"gen_exp_use_sum_{profile}",
+                        help="Désactivé par défaut en Anti-partage : les grilles > 31 dépassent souvent 165.",
+                    )
+                    sum_filter = (
+                        st.slider(
+                            "Somme des numéros",
+                            min_value=min_sum,
+                            max_value=max_sum,
+                            value=tuple(jeu["sum_range"]),
+                            key="gen_exp_sum",
+                        )
+                        if use_sum_filter
+                        else None
                     )
                     parity_balanced = st.checkbox(
                         "Parité équilibrée (2/3 ou 3/2)",
