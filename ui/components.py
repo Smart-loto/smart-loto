@@ -10,13 +10,22 @@ from analytics.anti_sharing import compute_anti_sharing_score
 from analytics.statistics import calc_entropy, get_geometry_score
 
 
-def draw_radar_compact(grille: list[int], stats_b: dict, jeu: dict) -> go.Figure:
-    """Radar compact (200 px) adapté à un affichage en 2 colonnes."""
+def draw_radar_compact(
+    grille: list[int],
+    stats_b: dict,
+    jeu: dict,
+    anti_score: float | None = None,
+) -> go.Figure:
+    """Radar compact (200 px) aligné sur le badge Anti-partage de la carte."""
     if not grille:
         return go.Figure()
 
     recent = float(np.clip(np.mean([stats_b[n]["momentum"] for n in grille]) / 2.0, 0, 1))
-    anti = sum(1 for n in grille if n > 31) / len(grille)
+    anti = (
+        float(np.clip(anti_score / 100.0, 0, 1))
+        if anti_score is not None
+        else (sum(1 for n in grille if n > 31) / len(grille))
+    )
     max_entropy = math.log2(len(grille) + 1)
     entropy = (
         float(np.clip(calc_entropy(grille, jeu["b_max"]) / max_entropy, 0, 1))
@@ -187,10 +196,12 @@ def render_portfolio_heatmap(portfolio: list[dict], jeu: dict):
     b_cells = []
     for n in range(1, b_max + 1):
         cnt = counts_b.get(n, 0)
-        badge = f"<div style='font-size:0.60rem;opacity:0.85;'>×{cnt}</div>" if cnt > 0 else "<div style='font-size:0.60rem;opacity:0.35;'>·</div>"
-        b_cells.append(
-            f"<div style='{_cell_style(cnt, n > 31)}'>{n:02d}{badge}</div>"
+        badge = (
+            f"<div style='font-size:0.60rem;opacity:0.85;'>×{cnt}</div>"
+            if cnt > 0
+            else "<div style='font-size:0.60rem;opacity:0.35;'>·</div>"
         )
+        b_cells.append(f"<div style='{_cell_style(cnt, n > 31)}'>{n:02d}{badge}</div>")
 
     e_cells = []
     for e in range(1, e_max + 1):
@@ -212,6 +223,13 @@ def render_portfolio_heatmap(portfolio: list[dict], jeu: dict):
         label = f"★{e:02d}" + (f" ×{cnt}" if cnt > 1 else "")
         e_cells.append(f"<div style='{style}'>{label}</div>")
 
+    all_covered_badge = (
+        " <span style='color:#22c55e;font-weight:700;font-size:0.75rem;'>"
+        "· Couverture totale !</span>"
+        if cov["unique_e"] == e_max
+        else ""
+    )
+
     with st.container(border=True):
         st.markdown(
             "**Carte de couverture globale du portefeuille** "
@@ -229,7 +247,12 @@ def render_portfolio_heatmap(portfolio: list[dict], jeu: dict):
                 unsafe_allow_html=True,
             )
         with col_e:
-            st.caption(f"{jeu['extra_label']} couvertes : {cov['unique_e']}/{e_max}")
+            st.markdown(
+                f"<div style='font-size:0.80rem;color:#cbd5e1;margin-bottom:4px;'>"
+                f"{jeu['extra_label']} couvertes : <b>{cov['unique_e']}/{e_max}</b>"
+                f"{all_covered_badge}</div>",
+                unsafe_allow_html=True,
+            )
             st.markdown(
                 "<div style='display:grid;grid-template-columns:repeat(4,minmax(0,1fr));"
                 "gap:6px;margin-top:4px;'>"
@@ -264,7 +287,7 @@ def render_grille_card(item: dict, stats_b: dict, jeu: dict, key_prefix: str = "
         left, right = st.columns([1.05, 1])
         with left:
             st.plotly_chart(
-                draw_radar_compact(g, stats_b, jeu),
+                draw_radar_compact(g, stats_b, jeu, anti_score=anti_score),
                 use_container_width=True,
                 key=f"{key_prefix}_radar_{jeu['nom']}_{rank}",
             )
@@ -287,9 +310,10 @@ def render_grille_card(item: dict, stats_b: dict, jeu: dict, key_prefix: str = "
                 unsafe_allow_html=True,
             )
 
+        # Affiche TOUTES les raisons (transparence totale sur le score anti-partage)
         reasons = anti.get("reasons", [])
         if reasons:
-            st.caption(" · ".join(reasons[:2]))
+            st.caption(" · ".join(reasons))
 
 
 def render_grid_checker(jeu: dict, past_draws_sets: set[tuple[int, ...]] | None = None):
