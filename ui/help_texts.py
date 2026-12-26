@@ -103,6 +103,11 @@ TOOLTIPS = {
         "Correction statistique anti-faux positifs : un écart n'est jugé notable "
         "que si q FDR < 0,05."
     ),
+    "ponderation": (
+        "0 % = hasard pur (comme un Flash FDJ). "
+        "100 % = suit la stratégie choisie au maximum. "
+        "75 % = bon compromis entre stratégie et variété."
+    ),
 }
 
 
