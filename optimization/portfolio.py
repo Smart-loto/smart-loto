@@ -16,6 +16,34 @@ def _score_badge(anti_score: int, strat_score: float, prioritize_anti: bool) -> 
     return "Diversifiée"
 
 
+def _pick_balanced_extras(
+    rng,
+    nums_e: np.ndarray,
+    base_w_e: np.ndarray,
+    k_e: int,
+    use_counts_e: dict[int, int],
+) -> list[int]:
+    """
+    Répartition équitable garantie des étoiles (ou numéro Chance) :
+    aucune étoile n'est répétée tant que toutes les autres n'ont pas été utilisées.
+    Sur 6+ grilles EuroMillions => 12/12 étoiles couvertes garanties !
+    """
+    chosen: list[int] = []
+    w_map = {int(n): float(w) for n, w in zip(nums_e, base_w_e)}
+
+    for _ in range(int(k_e)):
+        remaining = [int(n) for n in nums_e if int(n) not in chosen]
+        min_c = min(use_counts_e[n] for n in remaining)
+        candidates = [n for n in remaining if use_counts_e[n] == min_c]
+        w_cand = np.array([max(1e-9, w_map[n]) for n in candidates], dtype=float)
+        p_cand = w_cand / w_cand.sum()
+        pick = int(rng.choice(candidates, p=p_cand))
+        chosen.append(pick)
+        use_counts_e[pick] += 1
+
+    return sorted(chosen)
+
+
 def _sample_grid_with_constraints(
     rng,
     nums: np.ndarray,
@@ -36,9 +64,8 @@ def _sample_grid_with_constraints(
     Tire une grille en respectant :
     - numéros fétiches imposés (`pinned`),
     - exclusions, somme, parité, recouvrement max,
-    - filtrage actif anti-biais humain (avec fallback propre après la moitié des essais
+    - filtrage actif anti-biais humain (avec fallback propre après 65 % des essais
       si des contraintes strictes ou des numéros fétiches <= 31 rendent 0 biais impossible).
-    Retourne (grille_triée, bias_filter_relaxed).
     """
     previous_grids = previous_grids or []
     pinned_set = set(pinned)
@@ -125,6 +152,7 @@ def generate_portfolio(
     max_overlap,
     seed,
     diversify_extras=True,
+    balance_extras=True,
     sort_by_score=True,
     past_draws_sets=None,
     pinned_balls=None,
@@ -133,9 +161,9 @@ def generate_portfolio(
 ):
     rng = np.random.default_rng(int(seed))
     k_b = int(jeu["nb_b"])
+    k_e = int(jeu["nb_e"])
     b_max = int(jeu["b_max"])
 
-    # Nettoyage des numéros fétiches imposés
     pinned = sorted(
         {int(x) for x in (pinned_balls or []) if 1 <= int(x) <= b_max}
     )
@@ -147,7 +175,6 @@ def generate_portfolio(
 
     effective_exclusions = {int(x) for x in (exclusions or [])} - set(pinned)
 
-    # Si l'utilisateur impose P numéros, deux grilles partagent forcément au moins P numéros
     effective_overlap = None
     if diversify and max_overlap is not None:
         effective_overlap = max(int(max_overlap), len(pinned))
@@ -207,26 +234,34 @@ def generate_portfolio(
             use_counts_b[int(n)] += 1
         previous.append(set(g))
 
-        # Diversification douce des étoiles
-        w_e = base_w_e.copy()
-        if diversify and diversify_extras:
-            for i, n in enumerate(nums_e):
-                count = use_counts_e[int(n)]
-                if count > 0:
-                    w_e[i] *= 0.45 ** count
-
-        e = sorted(
-            rng.choice(
-                nums_e,
-                jeu["nb_e"],
-                replace=False,
-                p=(w_e / w_e.sum()),
+        # Étoiles : répartition équitable garantie (12/12 dès 6 grilles) ou pondérée
+        if balance_extras:
+            e = _pick_balanced_extras(
+                rng=rng,
+                nums_e=nums_e,
+                base_w_e=base_w_e,
+                k_e=k_e,
+                use_counts_e=use_counts_e,
             )
-            .astype(int)
-            .tolist()
-        )
-        for x in e:
-            use_counts_e[int(x)] += 1
+        else:
+            w_e = base_w_e.copy()
+            if diversify and diversify_extras:
+                for i, n in enumerate(nums_e):
+                    count = use_counts_e[int(n)]
+                    if count > 0:
+                        w_e[i] *= 0.45 ** count
+            e = sorted(
+                rng.choice(
+                    nums_e,
+                    k_e,
+                    replace=False,
+                    p=(w_e / w_e.sum()),
+                )
+                .astype(int)
+                .tolist()
+            )
+            for x in e:
+                use_counts_e[int(x)] += 1
 
         strat_s = strategy_score(g, nums_b, base_w_b)
         extra_s = strategy_score(e, nums_e, base_w_e)
