@@ -14,7 +14,6 @@ from ui.exports import (
 )
 from ui.help_texts import TOOLTIPS
 
-# Mapping des profils Mode Simple -> clés existantes de PROFILS / scoring.py
 SIMPLE_PROFILE_MAP = {
     "Anti-partage max": ("🚫 Anti-partage", "Évite les dates, suites et motifs populaires"),
     "Équilibré": ("🧠 Ensemble adaptatif", "Bon compromis unicité et répartition"),
@@ -70,6 +69,7 @@ def render_generator(
             max_overlap = int(p.get("recouvrement", 2))
             seed = int(p.get("seed", 20260917))
             diversify = True
+            balance_extras = True
             sum_filter = None if profile == "🚫 Anti-partage" else tuple(jeu["sum_range"])
             parity_balanced = True
             exclusions = []
@@ -171,6 +171,12 @@ def render_generator(
                     )
                     if any(x <= 31 for x in pinned_balls):
                         st.caption("ℹ️ Numéro ≤ 31 imposé : l'anti-partage s'adapte autour.")
+                    balance_extras = st.checkbox(
+                        f"Répartir les {jeu['e_max']} {jeu['extra_label'].lower()} équitablement",
+                        value=True,
+                        help="Couvre 12/12 étoiles dès 6 grilles (aucune oubliée).",
+                        key="gen_exp_bal_extras",
+                    )
                 with f3:
                     exclusions = st.multiselect(
                         "Exclure des numéros",
@@ -187,7 +193,6 @@ def render_generator(
                     )
                     sort_by = "anti_sharing" if sort_label == "Anti-partage" else "score"
 
-            # Bouton compact centré
             _, btn_col, _ = st.columns([1.6, 1.3, 1.6])
             with btn_col:
                 calculate = st.button(
@@ -216,6 +221,7 @@ def render_generator(
                     max_overlap=max_overlap,
                     seed=int(seed),
                     diversify_extras=True,
+                    balance_extras=balance_extras,
                     sort_by_score=True,
                     past_draws_sets=past_draws_sets,
                     pinned_balls=pinned_balls,
@@ -238,9 +244,6 @@ def render_generator(
             "pour respecter toutes vos contraintes (ou vos numéros fétiches imposés)."
         )
 
-    # ------------------------------------------------------------
-    # KPI + CARTE DE COUVERTURE GLOBALE
-    # ------------------------------------------------------------
     render_kpi_bar(portfolio, ticket_price=ticket_price, jeu=jeu)
     render_portfolio_heatmap(portfolio, jeu=jeu)
 
@@ -274,9 +277,6 @@ def render_generator(
             use_container_width=True,
         )
 
-    # ------------------------------------------------------------
-    # RENDU SELON LA VUE CHOISIE
-    # ------------------------------------------------------------
     if vue == "Cartes":
         for i in range(0, len(portfolio), 2):
             cols = st.columns(2, gap="medium")
