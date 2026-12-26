@@ -3,6 +3,18 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT_DIR / "data"
 
+EUROMILLIONS_REGIMES = [
+    {"name": "2004-2011", "start": "2004-02-13", "end": "2011-05-06", "max_num": 50, "max_star": 9,  "ticket_price": 2.00},
+    {"name": "2011-2016", "start": "2011-05-10", "end": "2016-09-23", "max_num": 50, "max_star": 11, "ticket_price": 2.00},
+    {"name": "2016-2027", "start": "2016-09-27", "end": "2099-12-31", "max_num": 50, "max_star": 12, "ticket_price": 2.50},
+]
+
+SIMPLE_PRESETS = {
+    "Anti-partage max": {"fenetre": 100, "poids": 90, "recouvrement": 2, "seed": 20260917},
+    "Équilibré":        {"fenetre": 100, "poids": 75, "recouvrement": 2, "seed": 20260917},
+    "Portefeuille varié": {"fenetre": 100, "poids": 55, "recouvrement": 1, "seed": 20260917},
+}
+
 JEUX = {
     "euromillions": {
         "nom": "Euromillions",
