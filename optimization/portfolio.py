@@ -3,17 +3,112 @@ import numpy as np
 from analytics.anti_sharing import compute_anti_sharing_score
 from analytics.scoring import (
     build_weights,
-    sample_grid,
     strategy_score,
 )
 
 
-def _score_badge(score: float) -> str:
-    if score >= 75:
+def _score_badge(anti_score: int, strat_score: float, prioritize_anti: bool) -> str:
+    ref = anti_score if prioritize_anti else strat_score
+    if ref >= 80:
         return "Top"
-    if score >= 55:
+    if ref >= 65:
         return "Solide"
     return "Diversifiée"
+
+
+def _sample_grid_with_constraints(
+    rng,
+    nums: np.ndarray,
+    weights: np.ndarray,
+    k: int,
+    b_max: int,
+    pinned: list[int],
+    exclusions: set[int],
+    sum_filter=None,
+    parity_balanced: bool = False,
+    previous_grids=None,
+    max_overlap=None,
+    avoid_human_bias: bool = True,
+    past_draws_sets=None,
+    attempts: int = 4000,
+) -> tuple[list[int], bool]:
+    """
+    Tire une grille en respectant :
+    - numéros fétiches imposés (`pinned`),
+    - exclusions, somme, parité, recouvrement max,
+    - filtrage actif anti-biais humain (avec fallback propre après la moitié des essais
+      si des contraintes strictes ou des numéros fétiches <= 31 rendent 0 biais impossible).
+    Retourne (grille_triée, bias_filter_relaxed).
+    """
+    previous_grids = previous_grids or []
+    pinned_set = set(pinned)
+    k_free = k - len(pinned)
+
+    w = np.array(weights, dtype=float).copy()
+    for i, n in enumerate(nums):
+        nv = int(n)
+        if nv in pinned_set or nv in exclusions:
+            w[i] = 0.0
+
+    if np.count_nonzero(w > 0) < k_free:
+        raise ValueError(
+            "Trop de numéros exclus par rapport aux numéros disponibles. "
+            "Retirez quelques exclusions."
+        )
+
+    p = w / np.sum(w)
+    strict_limit = max(300, int(attempts * 0.65)) if avoid_human_bias else 0
+
+    for attempt in range(int(attempts)):
+        drawn = (
+            rng.choice(nums, k_free, replace=False, p=p).astype(int).tolist()
+            if k_free > 0
+            else []
+        )
+        g = sorted(pinned + drawn)
+
+        if sum_filter and not (sum_filter[0] <= sum(g) <= sum_filter[1]):
+            continue
+
+        if parity_balanced:
+            evens = sum(1 for n in g if n % 2 == 0)
+            if evens not in (2, 3):
+                continue
+
+        if max_overlap is not None and previous_grids:
+            if any(len(set(g).intersection(prev)) > max_overlap for prev in previous_grids):
+                continue
+
+        if avoid_human_bias and attempt < strict_limit:
+            anti_check = compute_anti_sharing_score(
+                balls=g,
+                extras=None,
+                b_max=b_max,
+                past_draws_sets=past_draws_sets,
+            )
+            if anti_check["has_human_bias"]:
+                continue
+
+        relaxed = avoid_human_bias and attempt >= strict_limit
+        return g, relaxed
+
+    hints = []
+    if max_overlap is not None and max_overlap <= 1:
+        hints.append("augmentez le recouvrement max à 2")
+    if sum_filter is not None:
+        hints.append("élargissez ou désactivez le filtre de somme")
+    if parity_balanced:
+        hints.append("décochez la parité équilibrée")
+    if pinned:
+        hints.append("retirez un numéro imposé")
+    if exclusions:
+        hints.append("retirez quelques numéros exclus")
+    hints.append("réduisez le nombre de grilles")
+
+    raise ValueError(
+        "Aucune grille ne satisfait toutes les contraintes simultanément. "
+        "Suggestions : " + ", ".join(hints[:3]) + "."
+    )
 
 
 def generate_portfolio(
@@ -32,8 +127,30 @@ def generate_portfolio(
     diversify_extras=True,
     sort_by_score=True,
     past_draws_sets=None,
+    pinned_balls=None,
+    avoid_human_bias=True,
+    sort_by="auto",
 ):
     rng = np.random.default_rng(int(seed))
+    k_b = int(jeu["nb_b"])
+    b_max = int(jeu["b_max"])
+
+    # Nettoyage des numéros fétiches imposés
+    pinned = sorted(
+        {int(x) for x in (pinned_balls or []) if 1 <= int(x) <= b_max}
+    )
+    if len(pinned) >= k_b:
+        raise ValueError(
+            f"Vous ne pouvez imposer qu'au maximum {k_b - 1} numéro(s) "
+            f"pour laisser de la marge à l'optimisation."
+        )
+
+    effective_exclusions = {int(x) for x in (exclusions or [])} - set(pinned)
+
+    # Si l'utilisateur impose P numéros, deux grilles partagent forcément au moins P numéros
+    effective_overlap = None
+    if diversify and max_overlap is not None:
+        effective_overlap = max(int(max_overlap), len(pinned))
 
     nums_b, base_w_b = build_weights(
         stats_b,
@@ -41,7 +158,6 @@ def generate_portfolio(
         strength=strength,
         allow_anti_share=True,
     )
-
     nums_e, base_w_e = build_weights(
         stats_e,
         profile,
@@ -50,42 +166,45 @@ def generate_portfolio(
     )
 
     if len(nums_b) == 0 or len(nums_e) == 0:
-        raise ValueError(
-            "Statistiques insuffisantes pour générer un portefeuille."
-        )
+        raise ValueError("Statistiques insuffisantes pour générer un portefeuille.")
 
     results = []
     previous = []
-
     use_counts_b = {int(n): 0 for n in nums_b}
     use_counts_e = {int(n): 0 for n in nums_e}
 
     force_parity = profile == "⚖️ Paritaire"
+    prioritize_anti = (
+        sort_by == "anti_sharing"
+        or (sort_by == "auto" and profile == "🚫 Anti-partage")
+    )
 
     for _ in range(int(nb_grids)):
         w_b = base_w_b.copy()
-
         if diversify:
             for i, n in enumerate(nums_b):
                 count = use_counts_b[int(n)]
                 if count > 0:
                     w_b[i] *= 0.18 ** count
 
-        g = sample_grid(
+        g, bias_relaxed = _sample_grid_with_constraints(
             rng=rng,
             nums=nums_b,
             weights=w_b,
-            k=jeu["nb_b"],
+            k=k_b,
+            b_max=b_max,
+            pinned=pinned,
+            exclusions=effective_exclusions,
             sum_filter=sum_filter,
             parity_balanced=(parity_balanced or force_parity),
-            exclusions=exclusions,
             previous_grids=previous,
-            max_overlap=(max_overlap if diversify else None),
+            max_overlap=effective_overlap,
+            avoid_human_bias=avoid_human_bias,
+            past_draws_sets=past_draws_sets,
         )
 
         for n in g:
             use_counts_b[int(n)] += 1
-
         previous.append(set(g))
 
         # Diversification douce des étoiles
@@ -106,7 +225,6 @@ def generate_portfolio(
             .astype(int)
             .tolist()
         )
-
         for x in e:
             use_counts_e[int(x)] += 1
 
@@ -115,7 +233,7 @@ def generate_portfolio(
         anti_info = compute_anti_sharing_score(
             balls=g,
             extras=e,
-            b_max=jeu["b_max"],
+            b_max=b_max,
             past_draws_sets=past_draws_sets,
         )
 
@@ -127,15 +245,23 @@ def generate_portfolio(
                 "extra_score": extra_s,
                 "anti_sharing": anti_info,
                 "anti_sharing_score": anti_info["score"],
-                "badge": _score_badge(strat_s),
+                "badge": _score_badge(anti_info["score"], strat_s, prioritize_anti),
+                "pinned_used": pinned,
+                "bias_filter_relaxed": bias_relaxed,
             }
         )
 
     if sort_by_score:
-        results.sort(
-            key=lambda r: (r["score"], r["anti_sharing_score"]),
-            reverse=True,
-        )
+        if prioritize_anti:
+            results.sort(
+                key=lambda r: (r["anti_sharing_score"], r["score"]),
+                reverse=True,
+            )
+        else:
+            results.sort(
+                key=lambda r: (r["score"], r["anti_sharing_score"]),
+                reverse=True,
+            )
 
     for rank, item in enumerate(results, start=1):
         item["rank"] = rank
