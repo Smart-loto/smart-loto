@@ -88,7 +88,21 @@ def render_generator(
             with c2:
                 nb_grids = st.slider("Grilles", 1, 16, 6, 1, key="gen_exp_n")
             with c3:
-                strength = st.slider("Pondération %", 0, 100, 75, 5, key="gen_exp_strength") / 100.0
+               strength = (
+                    st.slider(
+                        "Intensité de la stratégie %",
+                        0,
+                        100,
+                        75,
+                        5,
+                        help=TOOLTIPS.get(
+                            "ponderation",
+                            "0 % = hasard pur, 100 % = suit la stratégie au maximum.",
+                        ),
+                        key="gen_exp_strength",
+                    )
+                    / 100.0
+                )
                 diversify = st.checkbox(
                     "Diversifier",
                     value=True,
