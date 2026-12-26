@@ -24,6 +24,14 @@ PAGE_SUMMARIES = {
         ),
         "expert_only": False,
     },
+    "🧮 Labo Maths": {
+        "tag": "Preuve",
+        "summary": (
+            "6 formules exactes : partage de jackpot (Poisson), EV nette, χ² corrigé, "
+            "indépendance inter-tirages, Jaccard et probabilité de lot."
+        ),
+        "expert_only": False,
+    },
     "📊 Dashboard": {
         "tag": "Analyse descriptive",
         "summary": (
