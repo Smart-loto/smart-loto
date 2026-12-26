@@ -478,3 +478,74 @@ def demo_archive(
     return pd.DataFrame(data)
 
 from core.config import EUROMILLIONS_REGIMES, JEUX
+def get_active_regime(jid: str = "euromillions") -> dict:
+    """Retourne les paramètres du régime en vigueur pour le jeu."""
+    if jid == "euromillions" and EUROMILLIONS_REGIMES:
+        return EUROMILLIONS_REGIMES[-1]
+
+    jeu = JEUX[jid]
+    return {
+        "name": "default",
+        "start": "1900-01-01",
+        "end": "2099-12-31",
+        "max_num": jeu["b_max"],
+        "max_star": jeu["e_max"],
+        "ticket_price": 2.20 if jid == "loto" else 2.50,
+    }
+
+
+def filter_current_regime(
+    df: pd.DataFrame,
+    jid: str = "euromillions",
+) -> pd.DataFrame:
+    """
+    Filtre les tirages sur le régime d'étoiles actuel
+    (ex. EuroMillions depuis le 27/09/2016 : 12 étoiles).
+    Indispensable pour éviter de biaiser les étoiles 10, 11 et 12.
+    """
+    if (
+        df is None
+        or df.empty
+        or jid != "euromillions"
+        or "draw_date" not in df.columns
+        or not df["draw_date"].notna().any()
+    ):
+        return df
+
+    regime = get_active_regime(jid)
+    start_dt = pd.Timestamp(regime["start"])
+    filtered = df[df["draw_date"] >= start_dt].reset_index(drop=True)
+
+    # Garde-fou si archive de test / démo trop courte
+    if len(filtered) < 10:
+        return df
+
+    return filtered
+
+
+@st.cache_data(show_spinner=False)
+def load_default_archive(jid: str = "euromillions"):
+    """
+    Charge automatiquement data/euromillions.csv (ou loto.csv) s'il existe,
+    pour éviter l'upload CSV obligatoire en mode Simple.
+    """
+    data_path = JEUX[jid]["data_file"]
+    if not data_path.exists():
+        return None, None
+
+    raw = read_raw_csv(data_path.read_bytes())
+    if raw is None:
+        return None, None
+
+    jeu = JEUX[jid]
+    ball_cols, extra_cols, date_col = guess_mapping(raw, jeu)
+    if len(ball_cols) != jeu["nb_b"] or len(extra_cols) != jeu["nb_e"]:
+        return None, None
+
+    return prepare_archive(
+        raw=raw,
+        jeu=jeu,
+        ball_cols=ball_cols,
+        extra_cols=extra_cols,
+        date_col=date_col,
+    )
