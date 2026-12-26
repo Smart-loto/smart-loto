@@ -178,14 +178,14 @@ def main():
             mode_expert=mode_expert,
             past_draws_sets=past_draws_sets,
         )
-    elif menu == "📊 Dashboard":
-        render_dashboard(df_regime, jeu, stats_b, stats_e)
+  elif menu == "📊 Dashboard":
+        render_dashboard(df, jeu, stats_b, stats_e)
     elif menu == "➕ Sommes":
         render_sums(df, jeu)
     elif menu == "🧬 Anomalies":
-        render_anomalies(df_regime, stats_b, stats_e, jeu)
+        render_anomalies(df, stats_b, stats_e, jeu, df_extras=df_regime)
     elif menu == "🪟 Fenêtres":
-        render_windows(df_regime, jeu)
+        render_windows(df, jeu, df_extras=df_regime)
     elif menu == "🔗 Clusters":
         render_clusters(df, jeu)
 
