@@ -170,13 +170,7 @@ APP_CSS = r"""
         background:#fbbf24;
     }
 
-    label,
-    p,
-    span,
-    .stSlider,
-    .stCheckbox {
-        color:#fff !important;
-    }
+   [data-testid="stAppViewContainer"] p { color: #f8fafc; }
 
     div[data-baseweb="select"] > div {
         background-color:#1e293b !important;
