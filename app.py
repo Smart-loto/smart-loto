@@ -1,14 +1,3 @@
-# ============================================================
-# SMART-LOTO — VERSION 39 — MODULAR EVIDENCE ENGINE
-# ============================================================
-#
-# Les tirages restent aléatoires et indépendants.
-#
-# Les scores, fenêtres, pondérations et optimisations
-# sont exploratoires et doivent être évalués
-# par backtest walk-forward.
-# ============================================================
-
 from pathlib import Path
 
 import streamlit as st
@@ -146,7 +135,7 @@ def main():
     df = df.copy()
     df["total_sum"] = df[bcols].sum(axis=1)
 
-    # IMPORTANT : les étoiles sont filtrées sur le régime actuel (12 étoiles depuis 2016)
+    # Boules : archive complète (2004->2026) ; Étoiles : régime actuel (12 étoiles depuis 2016)
     df_regime = filter_current_regime(df, jid)
     past_draws_sets = build_past_draws_set(df, nb_b=jeu["nb_b"])
 
@@ -178,7 +167,7 @@ def main():
             mode_expert=mode_expert,
             past_draws_sets=past_draws_sets,
         )
-  elif menu == "📊 Dashboard":
+    elif menu == "📊 Dashboard":
         render_dashboard(df, jeu, stats_b, stats_e)
     elif menu == "➕ Sommes":
         render_sums(df, jeu)
