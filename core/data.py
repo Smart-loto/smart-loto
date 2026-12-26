@@ -476,3 +476,5 @@ def demo_archive(
         data.append(row)
 
     return pd.DataFrame(data)
+
+from core.config import EUROMILLIONS_REGIMES, JEUX
