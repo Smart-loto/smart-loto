@@ -33,6 +33,7 @@ from ui.help_texts import (
     render_page_intro,
     render_sidebar_guide,
 )
+from ui.math_lab import render_math_lab
 
 
 def load_archive_from_sidebar(jid: str, jeu: dict, mode_expert: bool):
@@ -154,13 +155,12 @@ def main():
     stats_b = get_full_stats(df, jeu["b_max"], jeu["nb_b"], "b", recent_window)
     stats_e = get_full_stats(df_regime, jeu["e_max"], jeu["nb_e"], "e", recent_window)
 
-    nav_items = ["🎯 Générateur", "🧪 Backtest", "📊 Dashboard"]
+    nav_items = ["🎯 Générateur", "🧪 Backtest", "🧮 Labo Maths", "📊 Dashboard"]
     if mode_expert:
         nav_items += ["➕ Sommes", "🧬 Anomalies", "🪟 Fenêtres", "🔗 Clusters"]
 
     menu = st.sidebar.radio("NAVIGATION", nav_items)
 
-    # Bandeau résumé (badge + 1 phrase) en haut de la page active
     render_page_intro(menu)
 
     if menu == "🎯 Générateur":
@@ -181,6 +181,14 @@ def main():
             recent_window=recent_window,
             mode_expert=mode_expert,
             past_draws_sets=past_draws_sets,
+        )
+    elif menu == "🧮 Labo Maths":
+        render_math_lab(
+            df=df,
+            df_regime=df_regime,
+            jid=jid,
+            jeu=jeu,
+            ticket_price=float(regime.get("ticket_price", 2.50)),
         )
     elif menu == "📊 Dashboard":
         render_dashboard(df, jeu, stats_b, stats_e)
