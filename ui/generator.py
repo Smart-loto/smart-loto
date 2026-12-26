@@ -88,7 +88,7 @@ def render_generator(
             with c2:
                 nb_grids = st.slider("Grilles", 1, 16, 6, 1, key="gen_exp_n")
             with c3:
-               strength = (
+                strength = (
                     st.slider(
                         "Intensité de la stratégie %",
                         0,
@@ -181,7 +181,7 @@ def render_generator(
                     sort_label = st.radio(
                         "Trier les grilles par",
                         ["Anti-partage", "Alignement profil"],
-                        index=0 if profile == "🚫 Anti-partage" else 0,
+                        index=0,
                         horizontal=True,
                         key="gen_exp_sort",
                     )
