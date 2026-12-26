@@ -2,16 +2,21 @@ import streamlit as st
 
 from core.config import PROFILS
 from optimization.portfolio import generate_portfolio
-from ui.components import render_grille_card, render_kpi_bar
+from ui.components import (
+    render_grille_card,
+    render_kpi_bar,
+    render_portfolio_heatmap,
+)
 from ui.exports import (
     portfolio_to_dataframe,
     portfolio_to_pdf_bytes,
     portfolio_to_text,
 )
+from ui.help_texts import TOOLTIPS
 
 # Mapping des profils Mode Simple -> clés existantes de PROFILS / scoring.py
 SIMPLE_PROFILE_MAP = {
-    "Anti-partage max": ("🚫 Anti-partage", "Évite les dates et motifs populaires"),
+    "Anti-partage max": ("🚫 Anti-partage", "Évite les dates, suites et motifs populaires"),
     "Équilibré": ("🧠 Ensemble adaptatif", "Bon compromis unicité et répartition"),
     "Portefeuille varié": ("🎯 Équilibré", "Limite au maximum les numéros répétés"),
 }
@@ -36,7 +41,7 @@ def render_generator(
     presets = simple_presets or {}
 
     # ------------------------------------------------------------
-    # BARRE DE PARAMÈTRES (Simple en 2 lignes vs Expert complet)
+    # BARRE DE PARAMÈTRES (Simple vs Laboratoire)
     # ------------------------------------------------------------
     with st.container(border=True):
         if not mode_expert:
@@ -66,10 +71,14 @@ def render_generator(
             seed = int(p.get("seed", 20260917))
             diversify = True
             sum_filter = None if profile == "🚫 Anti-partage" else tuple(jeu["sum_range"])
-            if profile == "🚫 Anti-partage":
-                st.caption("Plage de somme libre pour ne pas pénaliser les numéros > 31.")
             parity_balanced = True
             exclusions = []
+            pinned_balls = []
+            avoid_human_bias = True
+            sort_by = "anti_sharing"
+
+            if profile == "🚫 Anti-partage":
+                st.caption("Plage de somme libre et blocage actif des suites/motifs populaires.")
 
         else:
             c1, c2, c3, c4 = st.columns([1.3, 0.8, 0.9, 0.9])
@@ -80,7 +89,12 @@ def render_generator(
                 nb_grids = st.slider("Grilles", 1, 16, 6, 1, key="gen_exp_n")
             with c3:
                 strength = st.slider("Pondération %", 0, 100, 75, 5, key="gen_exp_strength") / 100.0
-                diversify = st.checkbox("Diversifier", value=True, key="gen_exp_div")
+                diversify = st.checkbox(
+                    "Diversifier",
+                    value=True,
+                    help=TOOLTIPS.get("diversifier"),
+                    key="gen_exp_div",
+                )
             with c4:
                 max_overlap = st.slider(
                     "Recouvrement max",
@@ -88,6 +102,7 @@ def render_generator(
                     max(0, jeu["nb_b"] - 1),
                     min(2, jeu["nb_b"] - 1),
                     disabled=not diversify,
+                    help=TOOLTIPS.get("recouvrement"),
                     key="gen_exp_overlap",
                 )
                 seed = st.number_input(
@@ -96,13 +111,13 @@ def render_generator(
                     max_value=2_147_483_647,
                     value=20_260_917,
                     step=1,
+                    help=TOOLTIPS.get("seed"),
                     key="gen_exp_seed",
                 )
 
-            with st.expander("Filtres combinatoires avancés", expanded=False):
-                f1, f2 = st.columns(2)
+            with st.expander("Filtres combinatoires & numéros fétiches", expanded=False):
+                f1, f2, f3 = st.columns(3)
                 with f1:
-                   with f1:
                     use_sum_filter = st.checkbox(
                         "Appliquer le filtre de somme",
                         value=(profile != "🚫 Anti-partage"),
@@ -125,19 +140,48 @@ def render_generator(
                         value=True,
                         key="gen_exp_parity",
                     )
+                    avoid_human_bias = st.checkbox(
+                        "Bloquer suites & motifs populaires",
+                        value=True,
+                        help=TOOLTIPS.get("anti_partage"),
+                        key="gen_exp_nobias",
+                    )
                 with f2:
+                    pinned_balls = st.multiselect(
+                        f"Imposer des numéros fétiches (max {jeu['nb_b'] - 1})",
+                        options=list(range(1, jeu["b_max"] + 1)),
+                        max_selections=max(1, jeu["nb_b"] - 1),
+                        placeholder="Ex. 7, 14…",
+                        help="Inclus dans chaque grille ; Smart-Loto optimise les autres boules autour.",
+                        key="gen_exp_pinned",
+                    )
+                    if any(x <= 31 for x in pinned_balls):
+                        st.caption("ℹ️ Numéro ≤ 31 imposé : l'anti-partage s'adapte autour.")
+                with f3:
                     exclusions = st.multiselect(
                         "Exclure des numéros",
                         options=list(range(1, jeu["b_max"] + 1)),
+                        placeholder="Choisir des numéros…",
                         key="gen_exp_excl",
                     )
+                    sort_label = st.radio(
+                        "Trier les grilles par",
+                        ["Anti-partage", "Alignement profil"],
+                        index=0 if profile == "🚫 Anti-partage" else 0,
+                        horizontal=True,
+                        key="gen_exp_sort",
+                    )
+                    sort_by = "anti_sharing" if sort_label == "Anti-partage" else "score"
 
-            calculate = st.button(
-                "CALCULER LE PORTEFEUILLE",
-                type="primary",
-                use_container_width=True,
-                key="gen_run_exp",
-            )
+            # Bouton compact centré
+            _, btn_col, _ = st.columns([1.6, 1.3, 1.6])
+            with btn_col:
+                calculate = st.button(
+                    "CALCULER LE PORTEFEUILLE",
+                    type="primary",
+                    use_container_width=True,
+                    key="gen_run_exp",
+                )
 
     state_key = f"v40_portfolio_{jeu['nom']}"
 
@@ -160,6 +204,9 @@ def render_generator(
                     diversify_extras=True,
                     sort_by_score=True,
                     past_draws_sets=past_draws_sets,
+                    pinned_balls=pinned_balls,
+                    avoid_human_bias=avoid_human_bias,
+                    sort_by=sort_by,
                 )
             st.session_state[state_key] = portfolio
         except Exception as exc:
@@ -171,10 +218,17 @@ def render_generator(
         st.info("Choisissez votre objectif puis cliquez sur **GÉNÉRER MES GRILLES**.")
         return
 
+    if any(item.get("bias_filter_relaxed") for item in portfolio):
+        st.caption(
+            "ℹ️ Le filtre anti-biais strict a été assoupli sur au moins une grille "
+            "pour respecter toutes vos contraintes (ou vos numéros fétiches imposés)."
+        )
+
     # ------------------------------------------------------------
-    # KPI + CONTRÔLES DE VUE + EXPORTS
+    # KPI + CARTE DE COUVERTURE GLOBALE
     # ------------------------------------------------------------
-    render_kpi_bar(portfolio, ticket_price=ticket_price)
+    render_kpi_bar(portfolio, ticket_price=ticket_price, jeu=jeu)
+    render_portfolio_heatmap(portfolio, jeu=jeu)
 
     df_export = portfolio_to_dataframe(portfolio)
     txt_export = portfolio_to_text(portfolio, game_name=jeu["nom"])
@@ -217,13 +271,50 @@ def render_generator(
                     render_grille_card(item, stats_b, jeu, key_prefix="gen2c")
 
     elif vue == "Tableau":
+        cols_display = (
+            [
+                "Rang",
+                "Numéros",
+                "Étoiles",
+                "Anti-partage",
+                "Niveau",
+                "Biais",
+                "Alignement",
+                "Somme",
+                "Pair/Impair",
+                "N° > 31",
+            ]
+            if mode_expert
+            else [
+                "Rang",
+                "Numéros",
+                "Étoiles",
+                "Anti-partage",
+                "Niveau",
+                "Biais",
+                "Somme",
+                "Pair/Impair",
+                "N° > 31",
+            ]
+        )
+
         st.dataframe(
-            df_export,
+            df_export[cols_display],
             use_container_width=True,
             hide_index=True,
             column_config={
-                "Score": st.column_config.ProgressColumn("Optimisation", min_value=0, max_value=100, format="%d/100"),
-                "Anti-partage": st.column_config.ProgressColumn("Anti-partage", min_value=0, max_value=100, format="%d/100"),
+                "Anti-partage": st.column_config.ProgressColumn(
+                    "Anti-partage",
+                    min_value=0,
+                    max_value=100,
+                    format="%d/100",
+                    help=TOOLTIPS.get("anti_partage"),
+                ),
+                "Alignement": st.column_config.NumberColumn(
+                    "Alignement",
+                    format="%d/100",
+                    help=TOOLTIPS.get("alignement_profil"),
+                ),
             },
         )
 
