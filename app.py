@@ -28,6 +28,11 @@ from ui.dashboard import (
     render_windows,
 )
 from ui.generator import render_generator
+from ui.help_texts import (
+    TOOLTIPS,
+    render_page_intro,
+    render_sidebar_guide,
+)
 
 
 def load_archive_from_sidebar(jid: str, jeu: dict, mode_expert: bool):
@@ -36,7 +41,14 @@ def load_archive_from_sidebar(jid: str, jeu: dict, mode_expert: bool):
 
     if mode_expert:
         file = st.sidebar.file_uploader("📥 Archive CSV personnalisée", type="csv")
-        recent_window = st.sidebar.slider("Fenêtre récente", 10, 100, 30, 5)
+        recent_window = st.sidebar.slider(
+            "Fenêtre récente",
+            10,
+            100,
+            30,
+            5,
+            help=TOOLTIPS["fenetre_recente"],
+        )
 
     source_label = None
     raw = None
@@ -148,6 +160,9 @@ def main():
 
     menu = st.sidebar.radio("NAVIGATION", nav_items)
 
+    # Bandeau résumé (badge + 1 phrase) en haut de la page active
+    render_page_intro(menu)
+
     if menu == "🎯 Générateur":
         render_generator(
             jeu=jeu,
@@ -177,6 +192,8 @@ def main():
         render_windows(df, jeu, df_extras=df_regime)
     elif menu == "🔗 Clusters":
         render_clusters(df, jeu)
+
+    render_sidebar_guide(mode_expert=mode_expert)
 
     with st.sidebar.expander("ℹ️ Méthodologie & transparence"):
         st.write(
