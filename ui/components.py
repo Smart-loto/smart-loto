@@ -1,3 +1,4 @@
+import math
 import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
@@ -13,13 +14,14 @@ def draw_radar_compact(grille: list[int], stats_b: dict, jeu: dict) -> go.Figure
 
     recent = float(np.clip(np.mean([stats_b[n]["momentum"] for n in grille]) / 2.0, 0, 1))
     anti = sum(1 for n in grille if n > 31) / len(grille)
-    entropy = float(np.clip(calc_entropy(grille, jeu["b_max"]) / 3.0, 0, 1))
+    max_entropy = math.log2(len(grille) + 1)
+    entropy = float(np.clip(calc_entropy(grille, jeu["b_max"]) / max_entropy, 0, 1)) if max_entropy > 0 else 0.0
     geo = float(np.clip(get_geometry_score(grille) / 10.0, 0, 1))
     evens = sum(1 for n in grille if n % 2 == 0)
     parity = 1.0 if evens in (2, 3) else max(0.0, 1.0 - abs(evens - 2.5) / 2.5)
 
     vals = [recent, anti, entropy, geo, parity, recent]
-    axes = ["MOM.", "ANTI-P.", "ENTR.", "GÉO", "PARITÉ", "MOM."]
+    axes = ["MOM.", "ANTI-P.", "ENTR.", "DISP.", "PARITÉ", "MOM."]
 
     fig = go.Figure(
         go.Scatterpolar(
