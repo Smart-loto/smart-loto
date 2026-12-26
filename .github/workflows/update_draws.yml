@@ -1,0 +1,35 @@
+name: Update EuroMillions Draws
+
+on:
+  schedule:
+    # Mercredi et samedi à 07h30 UTC (lendemain des tirages de mardi et vendredi)
+    - cron: "30 7 * * 3,6"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pandas
+      - name: Mettre à jour data/euromillions.csv
+        env:
+          # À ajouter dans GitHub > Settings > Secrets and variables > Actions
+          # Copiez l'URL exacte du fichier ZIP courant sur la page d'archives FDJ
+          EUROMILLIONS_ZIP_URLS: ${{ secrets.EUROMILLIONS_ZIP_URLS }}
+        run: python scripts/update_draws.py
+      - name: Commit si modifié
+        run: |
+          if [ -n "$(git status --porcelain data/euromillions.csv)" ]; then
+            git config user.name "smart-loto-bot"
+            git config user.email "bot@smart-loto.local"
+            git add data/euromillions.csv
+            git commit -m "chore(data): update euromillions draws"
+            git push
+          fi
