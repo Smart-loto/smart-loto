@@ -560,3 +560,56 @@ def pair_analysis(
         lift,
         theoretical_pair_expected,
     )
+def pair_stats_frame(df, jeu):
+    """
+    Analyse statistique complète de toutes les paires possibles C(N, 2)
+    avec Z-score binomial, p-value bilatérale et correction FDR (Benjamini-Hochberg).
+    """
+    bcols = [f"b{i}" for i in range(1, jeu["nb_b"] + 1)]
+    n = int(jeu["b_max"])
+    k = int(jeu["nb_b"])
+    total = len(df)
+
+    if total == 0 or n < 2:
+        return pd.DataFrame()
+
+    matrix, lift, _ = pair_analysis(df, jeu)
+    p_pair = (k * (k - 1)) / (n * (n - 1))
+    expected_unif = total * p_pair
+    var_unif = total * p_pair * (1.0 - p_pair)
+    sigma_unif = math.sqrt(var_unif) if var_unif > 0 else 0.0
+
+    rows = []
+    pvals = []
+
+    for i in range(n):
+        for j in range(i + 1, n):
+            obs = int(matrix[i, j])
+            z = (obs - expected_unif) / sigma_unif if sigma_unif > 0 else 0.0
+            p_val = normal_two_sided_p(z)
+            pvals.append(p_val)
+            rows.append(
+                {
+                    "i": i + 1,
+                    "j": j + 1,
+                    "Paire": f"{i + 1} + {j + 1}",
+                    "Occurrences": obs,
+                    "Attendu": round(expected_unif, 2),
+                    "Lift": round(float(lift[i, j]), 2),
+                    "Z": round(float(z), 2),
+                    "p": float(p_val),
+                }
+            )
+
+    qvals = fdr_bh(pvals)
+    for row, q in zip(rows, qvals):
+        q = float(q)
+        row["q FDR"] = round(q, 4)
+        if q < 0.05 and row["Z"] > 0:
+            row["État"] = "EXCÈS FDR 🔥"
+        elif q < 0.05 and row["Z"] < 0:
+            row["État"] = "DÉFICIT FDR 🧊"
+        else:
+            row["État"] = "COMPATIBLE ⚖️"
+
+    return pd.DataFrame(rows)
