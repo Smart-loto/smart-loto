@@ -1,4 +1,7 @@
 import math
+from collections import Counter
+from itertools import combinations
+
 import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
@@ -15,7 +18,11 @@ def draw_radar_compact(grille: list[int], stats_b: dict, jeu: dict) -> go.Figure
     recent = float(np.clip(np.mean([stats_b[n]["momentum"] for n in grille]) / 2.0, 0, 1))
     anti = sum(1 for n in grille if n > 31) / len(grille)
     max_entropy = math.log2(len(grille) + 1)
-    entropy = float(np.clip(calc_entropy(grille, jeu["b_max"]) / max_entropy, 0, 1)) if max_entropy > 0 else 0.0
+    entropy = (
+        float(np.clip(calc_entropy(grille, jeu["b_max"]) / max_entropy, 0, 1))
+        if max_entropy > 0
+        else 0.0
+    )
     geo = float(np.clip(get_geometry_score(grille) / 10.0, 0, 1))
     evens = sum(1 for n in grille if n % 2 == 0)
     parity = 1.0 if evens in (2, 3) else max(0.0, 1.0 - abs(evens - 2.5) / 2.5)
@@ -71,26 +78,165 @@ def render_balls_html(balls: list[int], extras: list[int], compact: bool = True)
 
 def render_mini_grid_html(grid_set: set[int], max_number: int) -> str:
     cells = "".join(
-        '<div class="mini-cell active"></div>' if n in grid_set else '<div class="mini-cell"></div>'
+        '<div class="mini-cell active"></div>'
+        if n in grid_set
+        else '<div class="mini-cell"></div>'
         for n in range(1, max_number + 1)
     )
     return f'<div class="mini-grid">{cells}</div>'
 
 
-def render_kpi_bar(portfolio: list[dict], ticket_price: float = 2.50):
+def compute_portfolio_coverage(portfolio: list[dict], jeu: dict | None = None) -> dict:
+    """Calcule la couverture réelle et le recouvrement moyen d'un portefeuille."""
+    b_max = int(jeu["b_max"]) if jeu else 50
+    e_max = int(jeu["e_max"]) if jeu else 12
+
+    all_balls = [int(n) for g in portfolio for n in g.get("balls", [])]
+    all_extras = [int(e) for g in portfolio for e in g.get("extras", [])]
+
+    unique_b = len(set(all_balls))
+    unique_e = len(set(all_extras))
+    pct_high = (
+        100.0 * sum(1 for n in all_balls if n > 31) / len(all_balls)
+        if all_balls
+        else 0.0
+    )
+
+    grid_sets = [set(int(n) for n in g.get("balls", [])) for g in portfolio]
+    mean_overlap = (
+        float(np.mean([len(a.intersection(b)) for a, b in combinations(grid_sets, 2)]))
+        if len(grid_sets) >= 2
+        else 0.0
+    )
+
+    return {
+        "unique_b": unique_b,
+        "b_max": b_max,
+        "cov_b_pct": 100.0 * unique_b / b_max if b_max else 0.0,
+        "unique_e": unique_e,
+        "e_max": e_max,
+        "cov_e_pct": 100.0 * unique_e / e_max if e_max else 0.0,
+        "pct_high": pct_high,
+        "mean_overlap": mean_overlap,
+        "counts_b": Counter(all_balls),
+        "counts_e": Counter(all_extras),
+    }
+
+
+def render_kpi_bar(
+    portfolio: list[dict],
+    ticket_price: float = 2.50,
+    jeu: dict | None = None,
+):
     if not portfolio:
         return
-    avg_score = np.mean([float(g.get("score", 0.0)) for g in portfolio])
-    avg_anti = np.mean([float(g.get("anti_sharing_score", 0.0)) for g in portfolio])
-    all_balls = [n for g in portfolio for n in g.get("balls", [])]
-    pct_high = (100.0 * sum(1 for n in all_balls if n > 31) / len(all_balls)) if all_balls else 0.0
+    avg_score = float(np.mean([float(g.get("score", 0.0)) for g in portfolio]))
+    avg_anti = float(np.mean([float(g.get("anti_sharing_score", 0.0)) for g in portfolio]))
+    cov = compute_portfolio_coverage(portfolio, jeu=jeu)
 
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric("Grilles", len(portfolio))
     c2.metric("Anti-partage moy.", f"{avg_anti:.0f}/100")
-    c3.metric("Numéros > 31", f"{pct_high:.0f} %")
-    c4.metric("Budget estimé", f"{len(portfolio) * ticket_price:.2f} €")
-    st.caption(f"Score d’optimisation moyen : {avg_score:.0f}/100 — indicatif, non prédictif.")
+    c3.metric(
+        "Couverture boules",
+        f"{cov['unique_b']}/{cov['b_max']}",
+        delta=f"{cov['cov_b_pct']:.0f} %",
+    )
+    c4.metric("Numéros > 31", f"{cov['pct_high']:.0f} %")
+    c5.metric("Budget estimé", f"{len(portfolio) * ticket_price:.2f} €")
+
+    extra_lbl = jeu["extra_label"].lower() if jeu else "étoiles"
+    st.caption(
+        f"Couverture {extra_lbl} : **{cov['unique_e']}/{cov['e_max']}** "
+        f"({cov['cov_e_pct']:.0f} %) · Recouvrement moyen : "
+        f"**{cov['mean_overlap']:.2f}** boule(s)/paire · "
+        f"Alignement profil moy. : {avg_score:.0f}/100 *(50 = neutre, non prédictif)*."
+    )
+
+
+def render_portfolio_heatmap(portfolio: list[dict], jeu: dict):
+    """Carte de couverture globale : 50 numéros (10×5) + ligne des étoiles."""
+    if not portfolio:
+        return
+
+    cov = compute_portfolio_coverage(portfolio, jeu=jeu)
+    counts_b = cov["counts_b"]
+    counts_e = cov["counts_e"]
+    b_max = int(jeu["b_max"])
+    e_max = int(jeu["e_max"])
+
+    def _cell_style(count: int, is_high: bool) -> str:
+        if count == 0:
+            bg, fg = "#0f172a", "#64748b"
+            border = "1px dashed rgba(34,197,94,0.45)" if is_high else "1px solid #1e293b"
+        elif count == 1:
+            bg, fg = "rgba(251,191,36,0.32)", "#fef3c7"
+            border = "1px solid #fbbf24"
+        elif count == 2:
+            bg, fg = "rgba(251,191,36,0.68)", "#0f172a"
+            border = "1px solid #fcd34d"
+        else:
+            bg, fg = "#f59e0b", "#0f172a"
+            border = "1px solid #fde68a"
+        return (
+            f"background:{bg};color:{fg};border:{border};border-radius:6px;"
+            "padding:5px 0;text-align:center;font-weight:800;font-size:0.78rem;"
+            "line-height:1.15;"
+        )
+
+    b_cells = []
+    for n in range(1, b_max + 1):
+        cnt = counts_b.get(n, 0)
+        badge = f"<div style='font-size:0.60rem;opacity:0.85;'>×{cnt}</div>" if cnt > 0 else "<div style='font-size:0.60rem;opacity:0.35;'>·</div>"
+        b_cells.append(
+            f"<div style='{_cell_style(cnt, n > 31)}'>{n:02d}{badge}</div>"
+        )
+
+    e_cells = []
+    for e in range(1, e_max + 1):
+        cnt = counts_e.get(e, 0)
+        if cnt == 0:
+            style = (
+                "background:#0f172a;color:#64748b;border:1px solid #1e293b;"
+                "border-radius:999px;padding:6px 0;text-align:center;"
+                "font-weight:700;font-size:0.78rem;"
+            )
+        else:
+            alpha = min(1.0, 0.35 + 0.3 * cnt)
+            fg = "#0f172a" if cnt >= 2 else "#fef3c7"
+            style = (
+                f"background:rgba(251,191,36,{alpha:.2f});color:{fg};"
+                "border:1px solid #fbbf24;border-radius:999px;padding:6px 0;"
+                "text-align:center;font-weight:800;font-size:0.78rem;"
+            )
+        label = f"★{e:02d}" + (f" ×{cnt}" if cnt > 1 else "")
+        e_cells.append(f"<div style='{style}'>{label}</div>")
+
+    with st.container(border=True):
+        st.markdown(
+            "**Carte de couverture globale du portefeuille** "
+            "<span style='color:#94a3b8;font-size:0.78rem;'>"
+            "— encadré vert pointillé = zone anti-partage (&gt; 31)</span>",
+            unsafe_allow_html=True,
+        )
+        col_b, col_e = st.columns([1.85, 1], gap="large")
+        with col_b:
+            st.markdown(
+                "<div style='display:grid;grid-template-columns:repeat(10,minmax(0,1fr));"
+                "gap:4px;margin-top:4px;'>"
+                + "".join(b_cells)
+                + "</div>",
+                unsafe_allow_html=True,
+            )
+        with col_e:
+            st.caption(f"{jeu['extra_label']} couvertes : {cov['unique_e']}/{e_max}")
+            st.markdown(
+                "<div style='display:grid;grid-template-columns:repeat(4,minmax(0,1fr));"
+                "gap:6px;margin-top:4px;'>"
+                + "".join(e_cells)
+                + "</div>",
+                unsafe_allow_html=True,
+            )
 
 
 def render_grille_card(item: dict, stats_b: dict, jeu: dict, key_prefix: str = "card"):
@@ -105,8 +251,7 @@ def render_grille_card(item: dict, stats_b: dict, jeu: dict, key_prefix: str = "
     color_badge = "#22c55e" if anti_score >= 80 else "#fbbf24" if anti_score >= 65 else "#f87171"
 
     with st.container(border=True):
-        # Ligne titre + badge anti-partage
-        h1, h2 = st.columns([1.4, 1])
+        h1, h2 = st.columns([1.3, 1.1])
         h1.markdown(f"**Grille {rank}** · `{item.get('badge', '')}`")
         h2.markdown(
             f"<div style='text-align:right;font-size:0.78rem;font-weight:700;"
@@ -114,10 +259,8 @@ def render_grille_card(item: dict, stats_b: dict, jeu: dict, key_prefix: str = "
             unsafe_allow_html=True,
         )
 
-        # Boules & étoiles
         st.markdown(render_balls_html(g, extras, compact=True), unsafe_allow_html=True)
 
-        # Radar compact + métriques côte à côte
         left, right = st.columns([1.05, 1])
         with left:
             st.plotly_chart(
@@ -130,7 +273,7 @@ def render_grille_card(item: dict, stats_b: dict, jeu: dict, key_prefix: str = "
             above_31 = sum(1 for n in g if n > 31)
             st.markdown(
                 f"<div style='line-height:1.7;font-size:0.86rem;margin-top:4px;'>"
-                f"<span style='color:#94a3b8;'>Optimisation :</span> <b>{score:.0f}/100</b><br>"
+                f"<span style='color:#94a3b8;'>Alignement :</span> <b>{score:.0f}/100</b><br>"
                 f"<span style='color:#94a3b8;'>Somme :</span> <b>{sum(g)}</b><br>"
                 f"<span style='color:#94a3b8;'>Pair / Impair :</span> <b>{evens}/{len(g) - evens}</b><br>"
                 f"<span style='color:#94a3b8;'>N° &gt; 31 :</span> <b>{above_31}/{len(g)}</b>"
@@ -165,6 +308,7 @@ def render_grid_checker(jeu: dict, past_draws_sets: set[tuple[int, ...]] | None 
                 options=list(range(1, jeu["b_max"] + 1)),
                 default=[3, 7, 12, 18, 25][: jeu["nb_b"]],
                 max_selections=jeu["nb_b"],
+                placeholder="Choisir des numéros…",
                 key=f"checker_b_{jeu['nom']}",
             )
         with c2:
@@ -173,6 +317,7 @@ def render_grid_checker(jeu: dict, past_draws_sets: set[tuple[int, ...]] | None 
                 options=list(range(1, jeu["e_max"] + 1)),
                 default=list(range(1, jeu["nb_e"] + 1)),
                 max_selections=jeu["nb_e"],
+                placeholder="Choisir…",
                 key=f"checker_e_{jeu['nom']}",
             )
 
